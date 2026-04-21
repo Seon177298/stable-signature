@@ -69,8 +69,7 @@ def main(args):
 
     # 3. Get the list of image files to process
     # We sort the files to ensure a consistent order, assuming filenames correspond to prompt order
-    base_dir = "/home/ada6k4_01/project/watermark/tree-ring-watermark"
-    image_files = sorted(glob.glob(os.path.join(base_dir, args.image_dir, '*.png')))
+    image_files = sorted(glob.glob(os.path.join(args.image_dir, '*.png')))
     if not image_files:
         print(f"Error: No PNG images found in directory {args.image_dir}")
         return
@@ -80,9 +79,9 @@ def main(args):
     # 4. Open the output file and calculate scores
     with open(args.output_file, 'w') as out_f:
         out_f.write("image_path\tclip_score\n") # Write header
-        
+
         total_score = 0
-        
+
         for image_path in tqdm(image_files, desc="Calculating CLIP Scores"):
             try:
                 # Assuming filename is like '..._0.png', '..._1.png', etc.
@@ -94,17 +93,17 @@ def main(args):
                 if file_index >= len(prompts):
                     print(f"Warning: Skipping {basename} as its index {file_index} is out of bounds for prompts list (size {len(prompts)}).")
                     continue
-                
+
                 current_prompt = prompts[file_index]
-                
+
                 # Load the image
                 image = Image.open(image_path).convert("RGB")
-                
+
                 # Calculate CLIP score
                 clip_score = measure_similarity(
                     ref_model, ref_clip_preprocess, ref_tokenizer, image, current_prompt, device
                 )
-                
+
                 # Write the result to the file
                 out_f.write(f"{image_path}\t{clip_score:.4f}\n")
                 total_score += clip_score
@@ -122,13 +121,13 @@ def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Calculate CLIP scores for a directory of generated images.")
-    
+
     # --- Essential Arguments ---
     parser.add_argument("--image_dir", type=str, required=True, help="Directory containing the generated PNG images.")
     parser.add_argument(
-        "--prompt_file", 
-        type=str, 
-        default="/home/ada6k4_01/project/watermark/stable_signature/prompts.txt", 
+        "--prompt_file",
+        type=str,
+        default="/home/ada6k4_01/project/watermark/stable_signature/prompts.txt",
         help="Path to the prompt file. Defaults to the specified path."
     )
     parser.add_argument("--output_file", type=str, required=True, help="Path to the output .txt file to save scores.")
@@ -137,6 +136,6 @@ if __name__ == "__main__":
     parser.add_argument("--gpu", type=int, default=0, help="GPU ID to use.")
     parser.add_argument("--reference_model", default="ViT-g-14", help="CLIP model for evaluation. E.g., 'ViT-L-14' for SD 1.x, 'ViT-H-14' for SD 2.x.")
     parser.add_argument("--reference_model_pretrain", default="laion2b_s12b_b42k", help="Pretraining dataset for the CLIP model. E.g., 'openai' for SD 1.x, 'laion2b_s32b_b79k' for SD 2.x.")
-    
+
     args = parser.parse_args()
     main(args)

@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+.vscode/
+
+# local scratch / notes
+a.txt
+aa.txt
+aaaa.txt
+abc.txt
+image_gen copy.py
+image_gen_fid copy.py
+
+# generated outputs and logs
+clip/clip_result.txt
+evaluation_results_ss/
+fid_outputs/
+fid_outputs.zip
+final_attack_results/
+log_gpu_*.txt
+logs/
+output/
+output_images_ss_nw/
+output_images_ss_nw_sd21/
+output_images_ss_w/
+output_images_ss_w_sd21/
+
+# large local assets / envs
+models/
+req/
+sd2_decoder.pth
+ss.tar
+stablesig/
+
+# hidden demo artifacts
+hidden/ckpts/
+hidden/imgs/
+hidden/notebooks/

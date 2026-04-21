@@ -50,12 +50,12 @@ def apply_vae_compression(img_pil, vae_model, device):
     return to_pil_image(out_net['x_hat'].squeeze())
 
 @torch.no_grad()
-def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline, 
-                              timesteps_to_noise: int, device: str, 
+def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline,
+                              timesteps_to_noise: int, device: str,
                               use_resize: bool = True) -> Image.Image:
     """
     재생성 공격을 수행합니다. 제어된 실험을 위해 리사이즈 사용을 권장합니다.
-    
+
     Args:
         img_pil: 공격을 적용할 원본 PIL 이미지.
         regen_pipe: DDPMPipeline 인스턴스.
@@ -64,7 +64,7 @@ def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline,
         use_resize: 모델의 네이티브 해상도(256x256)로 리사이즈할지 여부.
     """
     original_size = img_pil.size
-    
+
     # --- 수정 사항 1: (선택적) 리사이즈 로직 추가 ---
     # 'google/ddpm-cat-256' 모델은 256x256 이미지로 훈련되었습니다.
     # 올바른 '재생성' 공격을 위해서는 이 크기에 맞춰주는 것이 과학적으로 타당합니다.
@@ -75,7 +75,7 @@ def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline,
         img_to_process = img_pil
 
     img_tensor = (to_tensor(img_to_process) * 2.0 - 1.0).unsqueeze(0).to(device)
-    
+
     noise = torch.randn_like(img_tensor)
     noisy_image = regen_pipe.scheduler.add_noise(img_tensor, noise, torch.tensor([timesteps_to_noise], device=device))
 
@@ -83,16 +83,16 @@ def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline,
     # 이전에 있던 regen_pipe() 호출은 noisy_image를 무시하고 새로운 이미지를 생성하므로 버그였습니다.
     # 올바른 수동 Denoising 루프만 남깁니다.
     with torch.inference_mode():
-        regen_pipe.scheduler.set_timesteps(50) 
+        regen_pipe.scheduler.set_timesteps(50)
         latents = noisy_image
 
         # Denoising 루프: timesteps_to_noise 시점부터 시작하도록 t를 비교
         timesteps_to_run = [t for t in regen_pipe.scheduler.timesteps if t <= timesteps_to_noise]
-        
+
         for t in tqdm(timesteps_to_run, desc="Regenerating", leave=False):
             model_output = regen_pipe.unet(latents, t).sample
             latents = regen_pipe.scheduler.step(model_output, t, latents).prev_sample
-            
+
     image = (latents / 2 + 0.5).clamp(0, 1)
     final_image = to_pil_image(image.squeeze())
 
@@ -107,9 +107,9 @@ def apply_regeneration_attack(img_pil: Image.Image, regen_pipe: DDPMPipeline,
 def calculate_average_noise_pattern(dir_w, dir_nw, num_imgs, device):
     print("Calculating average noise pattern for PatternSubtraction attack...")
     filenames = sorted([f for f in os.listdir(dir_w) if f.endswith('.png')])[:num_imgs]
-    
+
     avg_noise = torch.zeros(1, 3, 512, 512).to(device)
-    
+
     for filename in tqdm(filenames, desc="Averaging Noise"):
         img_w = Image.open(os.path.join(dir_w, filename))
         img_nw = Image.open(os.path.join(dir_nw, filename))
@@ -117,7 +117,7 @@ def calculate_average_noise_pattern(dir_w, dir_nw, num_imgs, device):
         tensor_nw = to_tensor(img_nw).unsqueeze(0).to(device)
         noise = tensor_w - tensor_nw
         avg_noise += noise
-        
+
     avg_noise /= num_imgs
     return avg_noise
 
@@ -131,9 +131,9 @@ def main(params):
     set_random_seed(0)
 
     os.makedirs(params.output_dir, exist_ok=True)
-    
+
     attack_params_dict = {
-        'VAE-1': [1, 3, 5], 
+        'VAE-1': [1, 3, 5],
         'VAE-2': [1, 3, 5],
         'Regeneration': [100, 250, 400],
         'PatternSubtraction': ['default'],
@@ -142,20 +142,20 @@ def main(params):
     print(">>> Loading all necessary models...")
     msg_decoder = torch.jit.load(params.msg_decoder_path).to(device).eval()
     key = torch.tensor([k == '1' for k in params.key_str]).to(device)
-    
+
     attack_models = {
         'VAE-1': {q: zoo.cheng2020_anchor(quality=q, pretrained=True).eval().to(device) for q in attack_params_dict['VAE-1']},
         'VAE-2': {q: zoo.bmshj2018_hyperprior(quality=q, pretrained=True).eval().to(device) for q in attack_params_dict['VAE-2']},
     }
     # Regeneration 모델은 메모리를 많이 차지하므로, 필요할 때 로드하도록 수정
-    
+
     avg_noise_pattern = calculate_average_noise_pattern(params.img_dir_w, params.img_dir_nw, params.num_imgs_for_avg, device)
-    
+
     print('\n>>> Starting main evaluation loop...')
     filenames = sorted([f for f in os.listdir(params.img_dir_w) if f.endswith('.png')])
     if params.num_imgs is not None:
         filenames = filenames[:params.num_imgs]
-    
+
     all_metrics_list = []
     # Regeneration 모델 로드
     attack_models['Regeneration'] = DDPMPipeline.from_pretrained("google/ddpm-cat-256").to(device)
@@ -163,9 +163,9 @@ def main(params):
     for i, filename in enumerate(tqdm(filenames, desc="Evaluating Images")):
         pil_img_w = Image.open(os.path.join(params.img_dir_w, filename))
         metrics = {'filename': filename}
-        
+
         metrics['bit_acc_no_distortion'] = get_bit_acc_for_single_image(pil_img_w, msg_decoder, key, device)
-        
+
         for q in attack_params_dict['VAE-1']:
             attacked_img = apply_vae_compression(pil_img_w.copy(), attack_models['VAE-1'][q], device)
             metrics[f'bit_acc_VAE-1_q{q}'] = get_bit_acc_for_single_image(attacked_img, msg_decoder, key, device)
@@ -173,16 +173,16 @@ def main(params):
         for q in attack_params_dict['VAE-2']:
             attacked_img = apply_vae_compression(pil_img_w.copy(), attack_models['VAE-2'][q], device)
             metrics[f'bit_acc_VAE-2_q{q}'] = get_bit_acc_for_single_image(attacked_img, msg_decoder, key, device)
-            
+
         for t in attack_params_dict['Regeneration']:
             attacked_img = apply_regeneration_attack(pil_img_w.copy(), attack_models['Regeneration'], t, device)
             metrics[f'bit_acc_Regeneration_t{t}'] = get_bit_acc_for_single_image(attacked_img, msg_decoder, key, device)
 
         attacked_img = apply_pattern_subtraction(pil_img_w.copy(), avg_noise_pattern, device)
         metrics['bit_acc_PatternSubtraction'] = get_bit_acc_for_single_image(attacked_img, msg_decoder, key, device)
-        
+
         all_metrics_list.append(metrics)
-    
+
     df_results = pd.DataFrame(all_metrics_list)
 
     # --- ▼▼▼ 각 왜곡(Distortion)별 TPR@1%FPR 계산 로직 (다시 추가) ▼▼▼ ---
@@ -192,14 +192,14 @@ def main(params):
 
     for attack_col_name in tqdm(attack_columns, desc="Calculating TPRs"):
         attack_name_parts = attack_col_name.replace('bit_acc_', '')
-        
+
         y_score_pos = df_results[attack_col_name].tolist()
         y_score_neg_distorted = []
-        
+
         for i, filename in enumerate(filenames):
             pil_img_nw = Image.open(os.path.join(params.img_dir_nw, filename))
             distorted_img_nw = pil_img_nw # Default for no_distortion case
-            
+
             if 'VAE-1' in attack_name_parts:
                 quality = int(attack_name_parts.split('q')[-1])
                 distorted_img_nw = apply_vae_compression(pil_img_nw.copy(), attack_models['VAE-1'][quality], device)
@@ -211,20 +211,20 @@ def main(params):
                 distorted_img_nw = apply_regeneration_attack(pil_img_nw.copy(), attack_models['Regeneration'], timestep, device)
             elif 'PatternSubtraction' in attack_name_parts:
                 distorted_img_nw = apply_pattern_subtraction(pil_img_nw.copy(), avg_noise_pattern, device)
-            
+
             bit_acc_neg = get_bit_acc_for_single_image(distorted_img_nw, msg_decoder, key, device)
             y_score_neg_distorted.append(bit_acc_neg)
-            
+
         y_true = [0] * len(y_score_neg_distorted) + [1] * len(y_score_pos)
         y_score = y_score_neg_distorted + y_score_pos
-        
+
         fpr, tpr, _ = roc_curve(y_true, y_score)
         tpr_at_1fpr = np.interp(0.01, fpr, tpr)
         tpr_results[f'tpr_at_1fpr_{attack_name_parts}'] = tpr_at_1fpr
     # --- ▲▲▲ TPR 계산 로직 끝 ▲▲▲ ---
 
     # --- 최종 요약 생성 및 .txt 파일 저장 ---
-    txt_summary_path = os.path.join(params.output_dir, 'final_summary.txt')
+    txt_summary_path = os.path.join(params.output_dir, 'adv_attack.txt')
     summary_mean = df_results.mean(numeric_only=True)
 
     with open(txt_summary_path, 'w', encoding='utf-8') as f:
@@ -236,7 +236,7 @@ def main(params):
         f.write("\n\n--- TPR @ 1% FPR for each attack ---\n")
         for attack_name, tpr_value in tpr_results.items():
             f.write(f"{attack_name}: {tpr_value:.10f}\n")
-            
+
     print(f"\nFinal summary saved to {txt_summary_path}")
     print("\n--- FINAL SUMMARY ---")
     print("--- Mean Bit Accuracy ---")
@@ -255,6 +255,6 @@ if __name__ == '__main__':
     parser.add_argument("--gpu", type=int, default=0)
     parser.add_argument("--key_str", type=str, default="111010110101000001010111010011010100010000100111")
     parser.add_argument("--msg_decoder_path", type=str, default="models/dec_48b_whit.torchscript.pt")
-    
+
     args = parser.parse_args()
     main(args)
